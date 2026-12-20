@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DiaPredict AI — Simple Diabetes Risk Checker</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M12 2v6m0 8v6M4.93 4.93l4.24 4.24m5.66 5.66l4.24 4.24M2 12h6m8 0h6M4.93 19.07l4.24-4.24m5.66-5.66l4.24-4.24"/>
+          </svg>
+        </div>
+        <div>
+          <h1>DiaPredict AI</h1>
+          <p class="brand-sub">Easy Diabetes Risk Checker, Explanations &amp; PDF Reports</p>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <div class="model-picker-wrap">
+          <label for="globalSessionSelect">Session</label>
+          <select id="globalSessionSelect" aria-label="Active Session"></select>
+          <button id="newSessionBtn" class="btn btn-ghost btn-sm" title="Start a new workspace session" type="button">+ New</button>
+          <button id="renameSessionBtn" class="btn btn-ghost btn-sm" title="Rename current session" type="button">✎</button>
+        </div>
+
+        <div class="model-picker-wrap">
+          <label for="globalModelSelect">AI Model</label>
+          <select id="globalModelSelect" aria-label="Active Model"></select>
+        </div>
+        <div class="status-pill" id="datasetPill"> Patient Records</div>
+        <button id="themeToggleBtn" class="btn btn-ghost btn-icon" title="Switch Light/Dark Mode" type="button">
+          <span id="themeIcon">☀️</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Navigation Tabs -->
+    <nav class="tab-nav" role="tablist" aria-label="Application Workspaces">
+      <button class="tab-btn active" data-tab="predictor" role="tab" aria-selected="true" type="button">
+        <span>🩺</span> Diabetes Check
+      </button>
+      <button class="tab-btn" data-tab="batch" role="tab" aria-selected="false" type="button">
+        <span>📋</span> Bulk CSV Check
+      </button>
+      <button class="tab-btn" data-tab="benchmark" role="tab" aria-selected="false" type="button">
+        <span>📊</span> Compare Models
+      </button>
+      <button class="tab-btn" data-tab="eda" role="tab" aria-selected="false" type="button">
+        <span>🔬</span> Data Explorer
+      </button>
+      <button class="tab-btn" data-tab="history" role="tab" aria-selected="false" type="button">
+        <span>🗂️</span> Saved History &amp; PDFs
+      </button>
+    </nav>
+
+    <!-- Global Toast -->
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+    <!-- Main Content -->
+    <main class="main-content">
+      <!-- TAB 1: DIABETES CHECK -->
+      <section id="tab-predictor" class="tab-panel active">
+        <div class="beginner-guide card">
+          <div class="guide-step"><span class="step-num">1</span><div><strong>Enter Health Details</strong><small>Adjust sliders or pick a sample patient below</small></div></div>
+          <div class="guide-step"><span class="step-num">2</span><div><strong>View Risk Score</strong><small>See the percentage and top reasons why</small></div></div>
+          <div class="guide-step"><span class="step-num">3</span><div><strong>Save or Download PDF</strong><small>All saved checks stay in History &amp; PDFs</small></div></div>
+        </div>
+
+        <div class="panel-toolbar card">
+          <div class="toolbar-group">
+            <span class="toolbar-label">Try Sample Patients:</span>
+            <div id="presetButtons" class="chip-row"></div>
+          </div>
+          <div class="toolbar-group">
+            <button id="randomAnyBtn" class="btn btn-secondary btn-sm" type="button">🎲 Random Patient</button>
+            <button id="randomPosBtn" class="btn btn-secondary btn-sm" type="button">Sample Diabetic</button>
+            <button id="randomNegBtn" class="btn btn-secondary btn-sm" type="button">Sample Healthy</button>
+            <span id="groundTruthBadge" class="badge hidden"></span>
+          </div>
+        </div>
+
+        <div class="predictor-grid">
+          <!-- Left: Patient Inputs -->
+          <div class="card input-card">
+            <div class="card-header">
+              <div>
+                <h2>Enter Patient Health Details</h2>
+                <p class="muted">Move the sliders or type numbers — the risk score updates automatically.</p>
+              </div>
+              <button id="resetInputsBtn" class="btn btn-ghost btn-sm" type="button">Reset</button>
+            </div>
+
+            <div class="patient-meta-row">
+              <label>Patient Name / Case ID (Optional)
+                <input type="text" id="patientLabelInput" placeholder="e.g., Case #104 - Jane Doe" />
+              </label>
+              <label>Notes (Optional)
+                <input type="text" id="patientNotesInput" placeholder="Any symptoms or follow-up notes..." />
+              </label>
+            </div>
+
+            <div id="featureInputsGrid" class="feature-inputs-grid"></div>
+
+            <details class="advanced-box">
+              <summary>⚙️ Advanced Settings &amp; Auto-Calculated Indicators</summary>
+              <div class="options-bar">
+                <label class="switch-label" title="Replaces missing 0 values in lab fields with average dataset values">
+                  <input type="checkbox" id="imputeZerosToggle" checked />
+                  <span>Auto-fill missing 0 values (Recommended)</span>
+                </label>
+
+                <div class="threshold-control">
+                  <div class="threshold-header">
+                    <span>Risk Cutoff (Default 0.50)</span>
+                    <strong id="thresholdDisplay">0.50</strong>
+                  </div>
+                  <input type="range" id="thresholdSlider" min="0.10" max="0.90" step="0.01" value="0.50" />
+                </div>
+              </div>
+
+              <div class="engineered-box">
+                <div class="engineered-title">Combined Health Indicators (Auto-Calculated)</div>
+                <div class="engineered-metrics">
+                  <div class="mini-stat">
+                    <span>Glucose × BMI</span>
+                    <strong id="engGlucoseBMI">—</strong>
+                  </div>
+                  <div class="mini-stat">
+                    <span>Glucose × Age</span>
+                    <strong id="engGlucoseAge">—</strong>
+                  </div>
+                </div>
+              </div>
+            </details>
+
+            <div id="imputationNotice" class="notice hidden"></div>
+          </div>
+
+          <!-- Right: Prediction & Explainability -->
+          <div class="results-stack">
+            <!-- Risk Gauge Card -->
+            <div class="card risk-card">
+              <div class="card-header">
+                <div>
+                  <h2>Diabetes Risk Result</h2>
+                  <p class="muted" id="activeModelSubtitle">AI Model: Logistic Regression</p>
+                </div>
+                <div class="action-row">
+                  <button id="saveHistoryBtn" class="btn btn-secondary btn-sm" type="button">💾 Save Check</button>
+                  <button id="exportReportBtn" class="btn btn-primary btn-sm" type="button">📄 Download PDF Report</button>
+                </div>
+              </div>
+
+              <div class="risk-hero">
+                <div class="gauge-wrap">
+                  <svg viewBox="0 0 220 130" class="risk-gauge-svg" aria-label="Diabetes risk probability gauge">
+                    <path d="M 22 112 A 88 88 0 0 1 198 112" class="gauge-track" />
+                    <path d="M 22 112 A 88 88 0 0 1 198 112" id="gaugeArc" class="gauge-fill" />
+                    <line id="gaugeThresholdLine" x1="110" y1="24" x2="110" y2="38" class="gauge-threshold-tick" />
+                  </svg>
+                  <div class="gauge-center">
+                    <div id="riskPctValue" class="gauge-pct">—%</div>
+                    <div class="gauge-sub">Estimated Risk</div>
+                  </div>
+                </div>
+
+                <div class="risk-verdict">
+                  <span id="riskTierBadge" class="tier-badge">—</span>
+                  <h3 id="predictionLabel">—</h3>
+                  <p id="predictionSummary" class="muted">Adjust the health sliders on the left to see the predicted risk.</p>
+                  <div id="riskCallout" class="risk-callout hidden"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Feature Contributions (XAI) -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2>Why This Result? (Key Factors)</h2>
+                  <p class="muted" id="xaiSubtitle">Red bars push risk higher; green bars lower risk.</p>
+                </div>
+              </div>
+              <div id="contributionsChart" class="contributions-list"></div>
+            </div>
+
+            <!-- What-If Counterfactuals -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2>What Could Lower the Risk?</h2>
+                  <p class="muted">Click any suggestion below to preview how healthier values change the score.</p>
+                </div>
+              </div>
+              <div id="counterfactualList" class="counterfactual-grid"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Saved Diagnoses (Persistent across restarts) -->
+        <div class="card history-card">
+          <div class="card-header">
+            <div>
+              <h2>Recent Saved Checks</h2>
+              <p class="muted">Your saved checks stay here even if you stop or restart DiaPredict AI — restore any case or download its PDF anytime.</p>
+            </div>
+            <div class="action-row">
+              <select id="predictorHistoryScope" aria-label="Scope">
+                <option value="current">Current Session</option>
+                <option value="all" selected>All Sessions</option>
+              </select>
+              <button id="openHistoryTabBtn" class="btn btn-ghost btn-sm" type="button">View All History →</button>
+            </div>
+          </div>
+          <div id="historyTableWrap" class="table-wrap">
+            <p class="muted empty-state">No saved checks yet. Click "💾 Save Check" or "📄 Download PDF Report".</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: BULK CSV CHECK -->
+      <section id="tab-batch" class="tab-panel">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Check Many Patients at Once (CSV)</h2>
+              <p class="muted">Upload a CSV spreadsheet of patients, or click <strong>⚡ Test on Full Dataset</strong> to try it right away.</p>
+            </div>
+            <div class="action-row">
+              <a href="/api/sample-csv" class="btn btn-secondary btn-sm">⬇ Download Sample CSV</a>
+              <button id="scoreFullDatasetBtn" class="btn btn-primary btn-sm" type="button">⚡ Test on Full Dataset</button>
+            </div>
+          </div>
+
+          <div class="batch-controls">
+            <label class="dropzone" id="csvDropzone">
+              <input type="file" id="csvFileInput" accept=".csv,text/csv" hidden />
+              <div class="dropzone-icon">📄</div>
+              <div>
+                <strong>Click to choose a CSV file</strong> or drag &amp; drop here
+              </div>
+              <div class="muted">Required: Pregnancies, Glucose, BloodPressure, SkinThickness, Insulin, BMI, DiabetesPedigreeFunction, Age</div>
+            </label>
+
+            <div class="batch-settings">
+              <div class="field-group">
+                <label for="batchThresholdInput">Decision Threshold: <strong id="batchThresholdVal">0.50</strong></label>
+                <input type="range" id="batchThresholdInput" min="0.10" max="0.90" step="0.01" value="0.50" />
+              </div>
+              <label class="switch-label">
+                <input type="checkbox" id="batchImputeToggle" checked />
+                <span>Auto-impute 0 values</span>
+              </label>
+              <div class="action-row">
+                <button id="downloadBatchCsvBtn" class="btn btn-secondary btn-sm" type="button" disabled>⬇ Export CSV</button>
+                <button id="downloadBatchPdfBtn" class="btn btn-primary btn-sm" type="button" disabled>📄 Generate Batch PDF</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="batchResultsArea" class="hidden">
+          <div class="card stacked-bar-wrap" id="batchTierBarCard"></div>
+          <div class="kpi-grid" id="batchKpiGrid"></div>
+
+          <div id="batchEvalCard" class="card hidden">
+            <div class="card-header">
+              <h2>Batch Ground-Truth Evaluation</h2>
+            </div>
+            <div id="batchEvalContent" class="batch-eval-grid"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Scored Patient Records</h2>
+                <p class="muted" id="batchTableCount"></p>
+              </div>
+              <div class="action-row">
+                <select id="batchTierFilter" aria-label="Filter by risk tier">
+                  <option value="all">All Risk Tiers</option>
+                  <option value="High Risk">High Risk</option>
+                  <option value="Moderate Risk">Moderate Risk</option>
+                  <option value="Low Risk">Low Risk</option>
+                </select>
+                <input type="search" id="batchSearchInput" placeholder="Search row or values..." />
+              </div>
+            </div>
+            <div id="batchTableWrap" class="table-wrap scroll-table"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: COMPARE MODELS -->
+      <section id="tab-benchmark" class="tab-panel">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Compare 6 AI Models</h2>
+              <p class="muted">See which machine learning model predicts diabetes most accurately on the dataset.</p>
+            </div>
+            <button id="runBenchmarkBtn" class="btn btn-primary btn-sm" type="button">▶ Run &amp; Save Comparison</button>
+          </div>
+          <div class="benchmark-config-row">
+            <label>Test Split:
+              <select id="benchTestSize">
+                <option value="0.2" selected>20% Held-out</option>
+                <option value="0.25">25% Held-out</option>
+                <option value="0.3">30% Held-out</option>
+              </select>
+            </label>
+            <label>CV Folds:
+              <select id="benchFolds">
+                <option value="5">5-Fold Stratified</option>
+                <option value="10" selected>10-Fold Stratified</option>
+              </select>
+            </label>
+            <label>Zero Imputation:
+              <select id="benchImpute">
+                <option value="mean" selected>Training Mean</option>
+                <option value="median">Training Median</option>
+                <option value="none">None (Raw Zeros)</option>
+              </select>
+            </label>
+            <label class="switch-label">
+              <input type="checkbox" id="benchEngineered" checked />
+              <span>Include Engineered Features</span>
+            </label>
+          </div>
+        </div>
+
+        <div id="benchmarkLoading" class="card hidden">
+          <p class="muted">Running Stratified K-Fold cross-validation across 6 models...</p>
+        </div>
+
+        <div id="benchmarkResults" class="hidden">
+          <div id="benchWinnerBanner" class="card winner-banner"></div>
+          <div class="card">
+            <div class="card-header">
+              <h2>Model Performance Leaderboard</h2>
+              <span class="muted" id="benchSplitSummary"></span>
+            </div>
+            <div id="leaderboardTableWrap" class="table-wrap"></div>
+          </div>
+
+          <div class="two-col-grid">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2>ROC Curve Comparison</h2>
+                  <p class="muted">True Positive Rate vs. False Positive Rate across all models.</p>
+                </div>
+              </div>
+              <div id="rocChartWrap" class="svg-chart-wrap"></div>
+              <div id="rocLegend" class="chart-legend"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2>Interactive Threshold &amp; Confusion Matrix</h2>
+                  <p class="muted">Tune threshold to inspect clinical sensitivity vs. specificity trade-off.</p>
+                </div>
+                <select id="benchModelDetailSelect" aria-label="Select model for confusion matrix"></select>
+              </div>
+              <div class="threshold-inline">
+                <label for="benchThresholdSlider">Threshold: <strong id="benchThresholdVal">0.50</strong></label>
+                <input type="range" id="benchThresholdSlider" min="0.10" max="0.90" step="0.01" value="0.50" />
+              </div>
+              <div id="benchConfusionWrap" class="confusion-area"></div>
+            </div>
+          </div>
+
+          <div class="two-col-grid">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2>10-Fold CV Accuracy per Fold</h2>
+                  <p class="muted">Fold-by-fold stability for the selected model.</p>
+                </div>
+              </div>
+              <div id="cvFoldChartWrap" class="bar-chart-list"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2>Global Feature Importance</h2>
+                  <p class="muted">Normalized coefficient magnitude or tree split importance.</p>
+                </div>
+              </div>
+              <div id="globalImportanceWrap" class="bar-chart-list"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: DATASET EXPLORER (EDA) -->
+      <section id="tab-eda" class="tab-panel">
+        <div id="edaKpis" class="kpi-grid"></div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Top Diabetes Risk Drivers in Dataset</h2>
+              <p class="muted">Shows how strongly each measurement is linked to diabetes across all patients.</p>
+            </div>
+          </div>
+          <div id="edaDriversWrap" class="bar-chart-list"></div>
+        </div>
+
+        <div class="two-col-grid">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Feature Distribution by Outcome</h2>
+                <p class="muted">Compare Diabetic (1) vs. Non-Diabetic (0) distributions.</p>
+              </div>
+              <select id="edaHistFeature" aria-label="Select feature for histogram"></select>
+            </div>
+            <div id="edaHistWrap" class="svg-chart-wrap"></div>
+            <div class="chart-legend">
+              <span><i class="dot dot-neg"></i> No Diabetes (0)</span>
+              <span><i class="dot dot-pos"></i> Diabetes (1)</span>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Interactive Feature Scatter Explorer</h2>
+                <p class="muted">Inspect bivariate separation across the patients.</p>
+              </div>
+              <div class="action-row">
+                <select id="edaScatterX" aria-label="Scatter X axis"></select>
+                <select id="edaScatterY" aria-label="Scatter Y axis"></select>
+              </div>
+            </div>
+            <div id="edaScatterWrap" class="svg-chart-wrap"></div>
+          </div>
+        </div>
+
+        <div class="two-col-grid">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Correlation Heatmap</h2>
+                <p class="muted">Pearson correlation across all 9 dataset columns.</p>
+              </div>
+            </div>
+            <div id="edaHeatmapWrap" class="heatmap-wrap"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Data Quality &amp; Zero-Value Audit</h2>
+                <p class="muted">Highlights hidden missing values encoded as 0 in clinical columns.</p>
+              </div>
+            </div>
+            <div id="edaAuditWrap" class="table-wrap"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Raw Dataset Browser (<code>diabetes.csv</code>)</h2>
+              <p class="muted" id="edaTableInfo"></p>
+            </div>
+            <div class="action-row">
+              <select id="edaOutcomeFilter" aria-label="Filter by outcome">
+                <option value="all">All Outcomes</option>
+                <option value="1">Outcome = 1 (Diabetic)</option>
+                <option value="0">Outcome = 0 (Non-Diabetic)</option>
+              </select>
+              <input type="search" id="edaSearchInput" placeholder="Filter records..." />
+            </div>
+          </div>
+          <div id="edaRawTableWrap" class="table-wrap scroll-table"></div>
+        </div>
+      </section>
+
+      <!-- TAB 6: SAVED HISTORY & PDFs -->
+      <section id="tab-history" class="tab-panel">
+        <div class="card panel-toolbar">
+          <div class="toolbar-group">
+            <h2>Saved History &amp; PDF Reports</h2>
+            <span class="muted">Everything you save in DiaPredict AI is kept safely even if you stop or restart the app.</span>
+          </div>
+          <div class="action-row">
+            <select id="archiveSessionFilter" aria-label="Filter archive by session">
+              <option value="all">All Sessions</option>
+            </select>
+            <button id="refreshArchiveBtn" class="btn btn-secondary btn-sm" type="button">↻ Refresh Archive</button>
+          </div>
+        </div>
+
+        <div class="kpi-grid" id="archiveKpiGrid"></div>
+
+        <div class="two-col-grid">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Recorded Sessions</h2>
+                <p class="muted">Click "Use Session" to continue working inside a previous session.</p>
+              </div>
+              <button id="archiveNewSessionBtn" class="btn btn-primary btn-sm" type="button">+ New Session</button>
+            </div>
+            <div id="archiveSessionsWrap" class="table-wrap scroll-table"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Generated PDF Reports</h2>
+                <p class="muted">Saved in <code>reports/</code> — preview or re-download anytime.</p>
+              </div>
+              <input type="search" id="archiveReportSearch" placeholder="Search reports..." />
+            </div>
+            <div id="archiveReportsWrap" class="table-wrap scroll-table"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>All Diagnoses Taken</h2>
+              <p class="muted">Restore any historical diagnosis into the Clinical Predictor or export its PDF.</p>
+            </div>
+            <input type="search" id="archiveDiagSearch" placeholder="Search patient, model, or risk..." />
+          </div>
+          <div id="archiveDiagnosesWrap" class="table-wrap scroll-table"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Previous Tasks Timeline</h2>
+              <p class="muted">Access previous batch screenings, model benchmarks, diagnoses, and reports.</p>
+            </div>
+            <select id="archiveTaskTypeFilter" aria-label="Filter by task type">
+              <option value="all">All Task Types</option>
+              <option value="diagnosis">Diagnoses</option>
+              <option value="batch_screening">Batch Screenings</option>
+              <option value="benchmark">Benchmarks</option>
+              <option value="pdf_report">PDF Reports</option>
+            </select>
+          </div>
+          <div id="archiveTasksWrap" class="table-wrap scroll-table"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
